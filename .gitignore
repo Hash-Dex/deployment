@@ -1,0 +1,6 @@
+# Secrets
+.env
+
+# State data (persisted via volumes, not in git)
+volumes/state-db/*.db
+volumes/state-db/*.db-journal

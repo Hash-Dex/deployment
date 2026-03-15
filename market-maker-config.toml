@@ -1,0 +1,45 @@
+# ─────────────────────────────────────────────────────────────
+# Sequora Market Maker Bot — Docker Configuration
+# ─────────────────────────────────────────────────────────────
+# This config is mounted into the market-maker container.
+# The engine_url uses the Docker service name instead of localhost.
+
+[bot]
+engine_url = "http://sequora-engine:3000"
+user_id = 9999
+initial_deposit = 10_000_000_000
+refresh_interval_ms = 5000
+order_id_start = 900_000
+
+# ─────────────────────────────────────────────────────────────
+# BTC/USDC Market
+# ─────────────────────────────────────────────────────────────
+[[markets]]
+market_id = 1
+symbol = "BTC/USDC"
+base_asset = "BTC"
+tick_size = 100
+num_levels = 10
+order_size = 5
+base_spread = 500
+level_spacing = 300
+
+# ─────────────────────────────────────────────────────────────
+# ETH/USDC Market
+# ─────────────────────────────────────────────────────────────
+[[markets]]
+market_id = 2
+symbol = "ETH/USDC"
+base_asset = "ETH"
+tick_size = 10
+num_levels = 10
+order_size = 50
+base_spread = 30
+level_spacing = 20
+
+# ─────────────────────────────────────────────────────────────
+# Inventory / Risk
+# ─────────────────────────────────────────────────────────────
+[risk]
+max_inventory = 500
+inventory_skew_per_unit = 10

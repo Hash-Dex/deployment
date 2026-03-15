@@ -1,0 +1,213 @@
+# =============================================================================
+# Sequora — Unified Docker Compose
+# =============================================================================
+#
+# Deploys the full Sequora DEX stack on a single VM:
+#   • sequora-engine        — matching engine + REST API + WebSocket
+#   • sequora-prover        — STARK proof generator (gRPC)
+#   • onchain-verifier      — STARK→SNARK wrapper + on-chain submission
+#   • sequora-market-maker  — automated liquidity bot
+#   • sequora-web           — frontend trading dashboard
+#   • nginx                 — reverse proxy (public entrypoint)
+#
+# Usage:
+#   cp .env.example .env && vim .env     # Fill in secrets
+#   docker compose up --build -d         # Build and start everything
+#   docker compose logs -f               # Tail all logs
+#   docker compose ps                    # Check status
+#
+# Startup order:
+#   engine → prover → onchain-verifier → market-maker
+#   web + nginx start independently
+# =============================================================================
+
+services:
+
+  # ── Matching Engine ──────────────────────────────────────────────────────
+  sequora-engine:
+    build:
+      context: ../sequora-engine
+      dockerfile: Dockerfile
+    container_name: sequora-engine
+    restart: unless-stopped
+    networks:
+      - sequora-net
+    expose:
+      - "3000"
+    environment:
+      RUST_LOG: "${RUST_LOG:-info}"
+      CONFIG_PATH: config.toml
+      STATE_DB_PATH: data/state.db
+      PROVER_ENDPOINT: "http://sequora-prover:50051"
+      # Engine env vars from .env
+      SETTLEMENT_PRIVATE_KEY: "${SETTLEMENT_PRIVATE_KEY:-}"
+      CELESTIA_RPC_URL: "${CELESTIA_RPC_URL:-}"
+      CELESTIA_GRPC_URL: "${CELESTIA_GRPC_URL:-}"
+      CELESTIA_AUTH_TOKEN: "${CELESTIA_AUTH_TOKEN:-}"
+      CELESTIA_PRIVATE_KEY: "${CELESTIA_PRIVATE_KEY:-}"
+      CELESTIA_NAMESPACE: "${CELESTIA_NAMESPACE:-sequora}"
+      USER1_PVT_KEY: "${USER1_PVT_KEY:-}"
+      USER2_PVT_KEY: "${USER2_PVT_KEY:-}"
+      USER3_PVT_KEY: "${USER3_PVT_KEY:-}"
+      DEPLOYER_PVT_KEY: "${DEPLOYER_PVT_KEY:-}"
+    volumes:
+      # Persist SQLite state.db across container restarts
+      - ./volumes/state-db:/app/data
+      # Mount config (override if needed)
+      - ../sequora-engine/config.toml:/app/config.toml:ro
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "100m"
+        max-file: "5"
+
+  # ── STARK Prover ─────────────────────────────────────────────────────────
+  sequora-prover:
+    build:
+      context: ../sequora-prover
+      dockerfile: Dockerfile
+    container_name: sequora-prover
+    restart: unless-stopped
+    networks:
+      - sequora-net
+    expose:
+      - "50051"
+    environment:
+      PROVER_GRPC_HOST: "0.0.0.0"
+      PROVER_GRPC_PORT: "50051"
+      RUST_LOG: "${RUST_LOG:-info}"
+      RAYON_NUM_THREADS: "${RAYON_NUM_THREADS:-0}"
+      # Forward STARK proofs to the SNARK wrapper
+      SNARK_WRAPPER_URL: "http://onchain-verifier:3001"
+    deploy:
+      resources:
+        limits:
+          memory: "${PROVER_MEMORY_LIMIT:-16g}"
+        reservations:
+          memory: "${PROVER_MEMORY_RESERVE:-8g}"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/localhost/50051'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "100m"
+        max-file: "5"
+
+  # ── Onchain Verifier (STARK → SNARK + On-chain Submit) ──────────────────
+  onchain-verifier:
+    build:
+      # Must use mono-repo root as context due to cross-repo path dependencies
+      context: ../
+      dockerfile: onchain-verifier/Dockerfile
+    container_name: onchain-verifier
+    restart: unless-stopped
+    networks:
+      - sequora-net
+    expose:
+      - "3001"
+    environment:
+      RUST_LOG: "${RUST_LOG:-info}"
+      SP1_PROVER: "${SP1_PROVER:-network}"
+      NETWORK_PRIVATE_KEY: "${NETWORK_PRIVATE_KEY:-}"
+      SUBMIT_BATCH_ENABLED: "${SUBMIT_BATCH_ENABLED:-true}"
+      STRATOS_RPC_URL: "${STRATOS_RPC_URL:-https://base-sepolia-rpc.publicnode.com}"
+      SEQUENCER_PRIVATE_KEY: "${SEQUENCER_PRIVATE_KEY:-}"
+      STRATOS_STATE_CONTRACT: "${STRATOS_STATE_CONTRACT:-}"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:3001/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "100m"
+        max-file: "5"
+
+  # ── Market Maker Bot ─────────────────────────────────────────────────────
+  sequora-market-maker:
+    build:
+      context: ../sequora-market-maker
+      dockerfile: Dockerfile
+    container_name: sequora-market-maker
+    restart: unless-stopped
+    networks:
+      - sequora-net
+    depends_on:
+      sequora-engine:
+        condition: service_healthy
+    volumes:
+      # Mount a Docker-specific config that points to sequora-engine:3000
+      - ./market-maker-config.toml:/app/config.toml:ro
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "50m"
+        max-file: "3"
+
+  # ── Frontend Trading Dashboard ──────────────────────────────────────────
+  sequora-web:
+    build:
+      context: ../sequora-web
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: "/api"
+    container_name: sequora-web
+    restart: unless-stopped
+    networks:
+      - sequora-net
+    expose:
+      - "80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:80/"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "50m"
+        max-file: "3"
+
+  # ── Nginx Reverse Proxy (Public Entrypoint) ─────────────────────────────
+  nginx:
+    image: nginx:alpine
+    container_name: sequora-nginx
+    restart: unless-stopped
+    networks:
+      - sequora-net
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      sequora-web:
+        condition: service_healthy
+      sequora-engine:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:80/"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "50m"
+        max-file: "3"
+
+# ── Network ────────────────────────────────────────────────────────────────
+networks:
+  sequora-net:
+    driver: bridge
