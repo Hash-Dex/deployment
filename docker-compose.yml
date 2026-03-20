@@ -120,9 +120,12 @@ services:
       SP1_PROVER: "${SP1_PROVER:-network}"
       NETWORK_PRIVATE_KEY: "${NETWORK_PRIVATE_KEY:-}"
       SUBMIT_BATCH_ENABLED: "${SUBMIT_BATCH_ENABLED:-true}"
-      STRATOS_RPC_URL: "${STRATOS_RPC_URL:-https://base-sepolia-rpc.publicnode.com}"
+      STRATOS_RPC_URL: "${STRATOS_RPC_URL:-https://horizen-testnet.rpc.caldera.xyz/http}"
       SEQUENCER_PRIVATE_KEY: "${SEQUENCER_PRIVATE_KEY:-}"
       STRATOS_STATE_CONTRACT: "${STRATOS_STATE_CONTRACT:-}"
+    volumes:
+      - ./volumes/onchain-verifier/contracts:/app/contracts
+      - ./volumes/onchain-verifier/sp1:/home/sequora/.sp1
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:3001/health"]
       interval: 30s
@@ -136,25 +139,7 @@ services:
         max-file: "5"
 
   # ── Market Maker Bot ─────────────────────────────────────────────────────
-  sequora-market-maker:
-    build:
-      context: ../sequora-market-maker
-      dockerfile: Dockerfile
-    container_name: sequora-market-maker
-    restart: unless-stopped
-    networks:
-      - sequora-net
-    depends_on:
-      sequora-engine:
-        condition: service_healthy
-    volumes:
-      # Mount a Docker-specific config that points to sequora-engine:3000
-      - ./market-maker-config.toml:/app/config.toml:ro
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "50m"
-        max-file: "3"
+
 
   # ── Frontend Trading Dashboard ──────────────────────────────────────────
   sequora-web:
@@ -163,7 +148,31 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_API_BASE_URL: "/api"
+        VITE_FAUCET_URL: "${VITE_FAUCET_URL:-http://localhost:5174}"
     container_name: sequora-web
+    restart: unless-stopped
+    networks:
+      - sequora-net
+    expose:
+      - "80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:80/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "50m"
+        max-file: "3"
+
+  # ── Testnet Faucet ───────────────────────────────────────────────────────
+  faucet:
+    build:
+      context: ../faucet
+      dockerfile: Dockerfile
+    container_name: faucet
     restart: unless-stopped
     networks:
       - sequora-net
@@ -193,7 +202,7 @@ services:
       - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
       sequora-web:
-        condition: service_healthy
+        condition: service_started
       sequora-engine:
         condition: service_healthy
     healthcheck:

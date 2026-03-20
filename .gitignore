@@ -4,3 +4,19 @@
 # State data (persisted via volumes, not in git)
 volumes/state-db/*.db
 volumes/state-db/*.db-journal
+volumes/state-db/history.db-shm
+volumes/state-db/history.db-wal
+volumes/onchain-verifier/sp1
+
+# Sequora engine build output
+sequora-engine/target
+# Sequora prover build output
+sequora-prover/target
+# Onchain verifier build output
+onchain-verifier/target
+# Sequora market maker build output
+sequora-market-maker/target
+# Sequora web build output
+sequora-web/dist
+# Faucet web build output
+faucet/packages/web/dist
