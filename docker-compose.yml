@@ -140,7 +140,36 @@ services:
         max-size: "100m"
         max-file: "5"
 
-  # ── Market Maker Bot ─────────────────────────────────────────────────────
+
+  # ── Market Maker Bot (Liquidity Provision) ──────────────────────────────
+  sequora-market-maker:
+    build:
+      context: ../sequora-market-maker
+      dockerfile: Dockerfile
+    container_name: sequora-market-maker
+    restart: unless-stopped
+    networks:
+      - sequora-net
+    environment:
+      RUST_LOG: "${RUST_LOG:-info}"
+      NODE_ENV: "production"
+      ENGINE_URL: "http://sequora-engine:3000"
+      ADMIN_PRIVATE_KEY: "${ADMIN_PRIVATE_KEY:-}"
+      USDC_CONTRACT: "${USDC_CONTRACT:-}"
+      BRIDGE_CONTRACT: "${BRIDGE_CONTRACT:-}"
+      RPC_URL: "${RPC_URL:-}"
+
+    depends_on:
+      sequora-engine:
+        condition: service_healthy
+    volumes:
+      - ../sequora-market-maker/config.toml:/app/config.toml:ro
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "50m"
+        max-file: "3"
+
 
 
   # ── Frontend Trading Dashboard ──────────────────────────────────────────
