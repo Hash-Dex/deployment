@@ -84,6 +84,7 @@ services:
       PROVER_GRPC_HOST: "0.0.0.0"
       PROVER_GRPC_PORT: "50051"
       RUST_LOG: "${RUST_LOG:-info}"
+      RUST_MIN_STACK: "16777216"
       RAYON_NUM_THREADS: "${RAYON_NUM_THREADS:-0}"
       # Forward STARK proofs to the SNARK wrapper
       SNARK_WRAPPER_URL: "http://onchain-verifier:3001"
